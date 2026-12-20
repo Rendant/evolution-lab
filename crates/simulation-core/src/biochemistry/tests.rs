@@ -24,7 +24,7 @@ fn stable_ids_bounds_and_atomic_failures() {
             maximum: Some(2.0),
         })
         .unwrap();
-    assert_eq!(id, ChemicalId(10));
+    assert_eq!(id, ChemicalId(13));
     assert_eq!(r.entries()[ATP.0].name, "ATP");
     assert_eq!(Registry::standard().entries()[REWARD.0].name, "Reward");
     let mut state = ChemicalState::new(&r);

@@ -15,3 +15,7 @@ serde_json.workspace = true
 [[bench]]
 name = "neural"
 harness = false
+
+[[bench]]
+name = "sensorimotor"
+harness = false

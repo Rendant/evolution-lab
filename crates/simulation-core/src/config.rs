@@ -5,6 +5,10 @@ use serde::{Deserialize, Serialize};
 pub struct SimulationConfig {
     pub seed: u64,
     #[serde(default)]
+    pub body: Option<crate::body::Body>,
+    #[serde(default)]
+    pub field: crate::environment::FieldConfig,
+    #[serde(default)]
     pub neural: Option<crate::neural::NeuralArchitecture>,
     pub dt: f64,
     pub width: f64,
@@ -15,7 +19,6 @@ pub struct SimulationConfig {
     /// Whole food pellets accrue from a fractional supply per second.
     pub food_per_second: f64,
     pub pellet_nutrients: f64,
-    pub contact_radius: f64,
     pub organism: OrganismConfig,
 }
 
@@ -58,6 +61,8 @@ impl Default for SimulationConfig {
     fn default() -> Self {
         Self {
             seed: 42,
+            body: None,
+            field: Default::default(),
             neural: None,
             dt: 0.05,
             width: 100.0,
@@ -67,7 +72,6 @@ impl Default for SimulationConfig {
             food_capacity: 160,
             food_per_second: 1.5,
             pellet_nutrients: 12.0,
-            contact_radius: 2.5,
             organism: OrganismConfig::default(),
         }
     }
@@ -82,6 +86,9 @@ pub(crate) fn parameter(value: f64, name: &'static str) -> Result<()> {
 }
 
 impl SimulationConfig {
+    pub fn size(&self) -> crate::world::Position {
+        crate::world::Position::new(self.width, self.height)
+    }
     pub fn validate(&self) -> Result<()> {
         if !(1e-6..=1.0).contains(&self.dt) {
             return Err(Error::Invalid("dt (expected 0.000001 to 1 s)"));
@@ -104,7 +111,6 @@ impl SimulationConfig {
         }
         for (value, name) in [
             (self.food_per_second, "regeneration"),
-            (self.contact_radius, "contact radius"),
             (o.nutrients, "nutrients"),
             (o.glucose, "glucose"),
             (o.atp, "ATP"),

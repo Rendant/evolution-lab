@@ -18,6 +18,15 @@ pub enum Experiment {
     Conditioning,
     NeuralStarvation,
     NeuralStability,
+    Vision,
+    Diffusion,
+    Odor,
+    Motor,
+    Feeding,
+    ToxicFood,
+    Association,
+    Generalization,
+    Survival,
 }
 const ID: OrganismId = OrganismId(0);
 
@@ -254,7 +263,15 @@ fn stability(seed: u64, ticks: u64) -> Result<Vec<Value>> {
     }
     Ok(rows)
 }
-pub fn run(experiment: Experiment, seed: u64, ticks: u64, delay: u64, pairs: u64) -> Result<Value> {
+pub fn run(
+    experiment: Experiment,
+    seed: u64,
+    ticks: u64,
+    delay: u64,
+    pairs: u64,
+    n: usize,
+    runs: usize,
+) -> Result<Value> {
     ensure!(
         delay <= 30_000 && (1..=50).contains(&pairs),
         "delay must be <= 30000 ms and pairs in 1..=50"
@@ -267,6 +284,7 @@ pub fn run(experiment: Experiment, seed: u64, ticks: u64, delay: u64, pairs: u64
         Experiment::Conditioning => conditioning(seed, pairs),
         Experiment::NeuralStarvation => deprivation(seed),
         Experiment::NeuralStability => stability(seed, ticks),
+        _ => return crate::behavior::run(experiment, seed, ticks, pairs, n, runs),
     }?;
     Ok(
         json!({"experiment":experiment.to_possible_value().unwrap().get_name(),"seed":seed,"neural_dt":0.001,"world_dt":if matches!(experiment,Experiment::NeuralStability){0.05}else{0.001},"trials":rows}),

@@ -1,4 +1,4 @@
-use crate::neural::{Circuit, NeuralCommand, Scope, examples};
+use crate::neural::{Circuit, NeuralCommand, Scope};
 use crate::{
     Error, Result,
     biochemistry::*,
@@ -6,11 +6,21 @@ use crate::{
     creature::Organism,
     world::{Food, OrganismId, World},
 };
+use crate::{
+    body::{Body, autonomous},
+    environment::{Field, Rock, Source},
+    physics::{Disc, Grid, Kind, integrate},
+    sensory::{Scene, sample},
+    world::{Edit, FOOD_RADIUS, Position},
+};
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 pub enum Intervention {
     Neural(NeuralCommand),
+    Move(Position, f64),
+    Drive([f64; 4], u64),
+    Edit(Edit),
     Inject(ChemicalId, f64),
     Remove(ChemicalId, f64),
     SetRate(usize, f64),
@@ -32,16 +42,22 @@ pub struct Simulation {
     log: Vec<Record>,
     solver: Integrator,
     circuit: Circuit,
+    grid: Grid,
+    near: Vec<Disc>,
 }
 
 impl Simulation {
-    pub fn new(config: SimulationConfig) -> Result<Self> {
+    pub fn new(mut config: SimulationConfig) -> Result<Self> {
         config.validate()?;
         let registry = Registry::standard();
-        let a = config
-            .neural
-            .clone()
-            .unwrap_or_else(|| examples::sparse(config.seed, 64));
+        let a = if let Some(a) = config.neural.clone() {
+            a
+        } else {
+            autonomous(config.seed, config.body.get_or_insert_with(Body::default))
+        };
+        if let Some(b) = &config.body {
+            b.validate(&config, &a)?;
+        }
         let circuit = Circuit::new(a, config.dt, &registry)?;
         let world = World::new(&config, &registry, circuit.architecture())?;
         Ok(Self {
@@ -52,8 +68,22 @@ impl Simulation {
             paused: false,
             log: Vec::new(),
             solver: Integrator::default(),
+            grid: Grid::default(),
+            near: vec![],
             circuit,
         })
+    }
+    pub fn field(&self) -> &Field {
+        &self.world.field
+    }
+    pub fn rocks(&self) -> &[Rock] {
+        &self.world.rocks
+    }
+    pub fn sources(&self) -> &[Source] {
+        &self.world.sources
+    }
+    pub fn edit(&mut self, edit: Edit) -> Result<()> {
+        self.apply(OrganismId(0), Intervention::Edit(edit))
     }
     pub fn circuit(&self) -> &Circuit {
         &self.circuit
@@ -97,6 +127,15 @@ impl Simulation {
     }
 
     pub fn apply(&mut self, target: OrganismId, action: Intervention) -> Result<()> {
+        if let Intervention::Edit(edit) = action {
+            self.world.edit(&self.config, edit)?;
+            self.log.push(Record {
+                tick: self.tick,
+                target,
+                action,
+            });
+            return Ok(());
+        }
         let o = self
             .world
             .organisms
@@ -104,6 +143,27 @@ impl Simulation {
             .filter(|o| o.alive())
             .ok_or(Error::Invalid("living organism ID"))?;
         match action {
+            Intervention::Move(p, a)
+                if a.is_finite()
+                    && p.inside(
+                        self.config.size(),
+                        self.config.body.as_ref().map_or(0., |b| b.hull.radius),
+                    ) =>
+            {
+                o.position = p;
+                o.motion = crate::physics::Motion {
+                    angle: a.rem_euclid(std::f64::consts::TAU),
+                    travel: o.motion.travel,
+                    ..Default::default()
+                };
+            }
+            Intervention::Drive(values, ticks)
+                if self.config.body.is_some()
+                    && ticks > 0
+                    && values.iter().all(|x| (-1.0..=1.).contains(x)) =>
+            {
+                o.action.stimulus = Some((values, ticks))
+            }
             Intervention::Neural(cmd) => o.brain.apply(
                 self.circuit.architecture(),
                 cmd,
@@ -113,7 +173,13 @@ impl Simulation {
                 parameter(amount, "injection")?;
                 o.chemicals.add(&self.registry, id, amount)?;
             }
-            Intervention::Remove(id, amount) => o.chemicals.consume(id, amount)?,
+            Intervention::Remove(id, amount) => {
+                let old = o.chemicals.get(id)?;
+                o.chemicals.consume(id, amount)?;
+                if id == NUTRIENT && old > 0. {
+                    o.stats.meal *= 1. - amount / old;
+                }
+            }
             Intervention::SetRate(index, k) => {
                 parameter(k, "rate")?;
                 o.reactions
@@ -121,6 +187,7 @@ impl Simulation {
                     .ok_or(Error::Invalid("reaction index"))?
                     .k = k;
             }
+            _ => return Err(Error::Invalid("body command")),
         }
         self.log.push(Record {
             tick: self.tick,
@@ -147,21 +214,49 @@ impl Simulation {
     pub fn step_observed(&mut self, mut scope: Option<&mut Scope>) -> Result<()> {
         let next = self.tick.checked_add(1).ok_or(Error::Numerical)?;
         let cfg = &self.config;
+        if let Some(body) = &cfg.body {
+            self.world.environment(cfg.dt)?;
+            self.grid.bodies(
+                cfg.size(),
+                &body.hull,
+                &self.world.organisms,
+                &self.world.rocks,
+            );
+            for (i, f) in self.world.food.iter().enumerate() {
+                self.grid.insert(Disc {
+                    kind: Kind::Pellet(i),
+                    at: f.position,
+                    radius: FOOD_RADIUS,
+                    color: f.composition.color,
+                });
+            }
+        }
         for o in &mut self.world.organisms {
             if !o.alive() {
                 continue;
             }
-            if let Some(index) = self
-                .world
-                .food
-                .iter()
-                .position(|food| o.position.touches(food.position, cfg.contact_radius))
-            {
-                o.chemicals
-                    .add(&self.registry, NUTRIENT, cfg.pellet_nutrients)?;
-                self.world.food.swap_remove(index);
-            }
+            let before = o.chemicals.get(NUTRIENT)?;
             o.metabolize(&self.registry, &mut self.solver, &cfg.organism, cfg.dt)?;
+            if let Some(body) = &cfg.body {
+                o.stats.basal_atp += o.last_maintenance * cfg.dt;
+                body.feedback(o, &self.registry, before, cfg.dt)?;
+                if o.alive() {
+                    sample(
+                        o,
+                        body,
+                        &Scene {
+                            size: cfg.size(),
+                            field: &self.world.field,
+                            food: &self.world.food,
+                            grid: &self.grid,
+                            registry: &self.registry,
+                        },
+                        self.tick,
+                        &mut self.near,
+                    )?;
+                    o.stats.sensory_atp += o.senses.cost;
+                }
+            }
             if o.alive() {
                 self.circuit.run(
                     &mut o.brain,
@@ -169,11 +264,38 @@ impl Simulation {
                     &self.registry,
                     scope.as_deref_mut().filter(|s| s.target == o.id),
                 )?;
+                if let Some(body) = &cfg.body {
+                    body.motors.activate(o, &self.registry, cfg.dt)?;
+                    o.stats.motor_atp += o.action.atp;
+                }
             } else {
+                o.action = Default::default();
+                o.motion.force = [0.; 2];
+                o.senses.cost = 0.;
                 o.brain.powered = false;
                 o.brain.last_atp = 0.;
             }
             o.age = next as f64 * cfg.dt;
+        }
+        if let Some(body) = &cfg.body {
+            integrate(
+                &mut self.world.organisms,
+                &self.world.rocks,
+                &body.hull,
+                cfg.size(),
+                cfg.dt,
+                &mut self.grid,
+            );
+            for o in self.world.organisms.iter_mut().filter(|o| o.alive()) {
+                body.interact(
+                    o,
+                    &mut self.world.food,
+                    &mut self.world.field,
+                    &self.registry,
+                    cfg.dt,
+                )?;
+            }
+            self.world.food.retain(|f| f.remaining > 0.);
         }
         self.world.regenerate(cfg);
         self.tick = next;
@@ -184,6 +306,7 @@ impl Simulation {
 /// A checkpoint taken between complete world ticks. Diagnostic samples are not causal.
 #[derive(Serialize, Deserialize)]
 pub struct Checkpoint {
+    pub version: u32,
     config: SimulationConfig,
     world: World,
     tick: u64,
@@ -195,6 +318,7 @@ impl Simulation {
         let mut config = self.config.clone();
         config.neural = Some(self.circuit.architecture().clone());
         Checkpoint {
+            version: 3,
             config,
             world: self.world.clone(),
             tick: self.tick,
@@ -203,7 +327,11 @@ impl Simulation {
         }
     }
     pub fn restore(saved: Checkpoint) -> Result<Self> {
+        if saved.version != 3 {
+            return Err(Error::Invalid("snapshot version (expected 3)"));
+        }
         let Checkpoint {
+            version: _,
             config,
             world,
             tick,
@@ -217,6 +345,12 @@ impl Simulation {
             .clone()
             .ok_or(Error::Invalid("missing architecture"))?;
         let circuit = Circuit::new(a, config.dt, &registry)?;
+        world.field.check(config.field, config.size())?;
+        world.field.substeps(config.dt)?;
+        world.validate_objects(&config)?;
+        if let Some(b) = &config.body {
+            b.validate(&config, circuit.architecture())?;
+        }
         if world.organisms.len() != config.population || world.food.len() > config.food_capacity {
             return Err(Error::Invalid("checkpoint population"));
         }
@@ -224,7 +358,20 @@ impl Simulation {
             o.chemicals.validate(&registry)?;
             let b = &o.brain;
             let a = circuit.architecture();
-            if i != o.id.0
+            if o.senses.readings.len() != config.body.as_ref().map_or(0, |b| b.sensors.len())
+                || !o.position.inside(
+                    config.size(),
+                    config.body.as_ref().map_or(0., |b| b.hull.radius),
+                )
+                || !o.motion.angle.is_finite()
+                || !o.motion.omega.is_finite()
+                || o.motion.v.length() > 1e6
+                || o.action
+                    .stimulus
+                    .is_some_and(|(v, t)| t == 0 || v.iter().any(|x| x.abs() > 1.))
+                || !o.motion.v.length().is_finite()
+                || o.mass != config.organism.mass
+                || i != o.id.0
                 || !(0.0..=1.).contains(&o.integrity)
                 || b.cells.len() != a.neurons.len()
                 || b.pulses.len() != b.cells.len()
@@ -252,6 +399,8 @@ impl Simulation {
             paused,
             log,
             solver: Integrator::default(),
+            grid: Grid::default(),
+            near: vec![],
         })
     }
 }

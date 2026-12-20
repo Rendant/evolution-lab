@@ -118,7 +118,7 @@ fn respiration_needs_all_substrates_and_pays_for_maintenance() {
         let o = &s.organisms()[0];
         let c = |id| o.chemicals.get(id).unwrap();
         let old = |id| before.get(id).unwrap();
-        let paid = o.basal_demand * s.config().dt + o.brain.last_atp;
+        let paid = o.basal_demand * s.config().dt + o.brain.last_atp + o.senses.cost + o.action.atp;
         let produced = c(ATP) - old(ATP) + paid;
         if missing.is_some() {
             close(produced, 0.0);
@@ -142,16 +142,32 @@ fn contact_feeds_only_once_and_regeneration_uses_new_ids() {
         initial_food: 1,
         food_capacity: 1,
         food_per_second: 2.0,
-        contact_radius: 200.0,
+        pellet_nutrients: 0.5,
         dt: 0.25,
         ..isolated()
     })
     .unwrap();
     let first = s.food()[0].id;
+    use simulation_core::environment::Composition;
+    use simulation_core::world::{Edit, Position};
+    s.edit(Edit::RemoveFood(first)).unwrap();
+    s.edit(Edit::AddFood(
+        Position::new(10., 10.),
+        0.5,
+        Composition::RICH,
+    ))
+    .unwrap();
+    let first = s.food()[0].id;
+    for (i, x, a) in [(0, 9., 0.), (1, 11., std::f64::consts::PI)] {
+        s.apply(OrganismId(i), Move(Position::new(x, 10.), a))
+            .unwrap();
+        s.apply(OrganismId(i), Drive([0., 0., 1., 0.], 1)).unwrap();
+    }
     s.step().unwrap();
     assert!(s.food().is_empty());
     let n = |i: usize| s.organisms()[i].chemicals.get(NUTRIENT).unwrap();
-    assert!(n(0) > 20.0 && n(1) < 20.0);
+    close(n(0) - n(1), 0.5);
+    close(s.organisms()[1].stats.eaten, 0.);
     s.step().unwrap();
     assert_ne!(first, s.food()[0].id);
 }

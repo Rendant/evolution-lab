@@ -358,12 +358,19 @@ fn graph(ui: &mut Ui, v: &mut Inspector, a: &NeuralArchitecture, b: &Brain) {
         for n in &a.neurons {
             let i = n.id.0;
             let pos = match n.role {
-                Role::Input => vec2(-0.92, -0.75 + i as f32 * 0.3),
-                Role::Output => vec2(0.92, 0.3 - 0.6 * (a.neurons.len() - 1 - i) as f32),
+                Role::Input => vec2(
+                    -0.95 + (i / 17) as f32 * 0.1,
+                    -0.88 + (i % 17) as f32 * 0.11,
+                ),
+                Role::Output => vec2(0.92, 0.75 - 0.3 * (a.neurons.len() - 1 - i) as f32),
                 Role::Internal => {
                     let t = i as f32 * 2.399963;
                     vec2(t.cos(), t.sin())
-                        * (0.16 + 0.69 * (i as f32 / a.neurons.len() as f32).sqrt())
+                        * (0.12
+                            + 0.42
+                                * ((i - a.inputs.len()) as f32
+                                    / (a.neurons.len() - a.inputs.len()) as f32)
+                                    .sqrt())
                 }
             };
             v.positions.push(pos);
@@ -620,7 +627,10 @@ mod tests {
             out.textures_delta.clear();
             assert!(!out.shapes.is_empty());
         }
-        assert_eq!(lab.inspector.positions.len(), 64);
+        assert_eq!(
+            lab.inspector.positions.len(),
+            lab.sim.circuit().architecture().neurons.len()
+        );
         assert_eq!(lab.inspector.plots.len(), 100);
         lab.inspector.n = 5;
         lab.run_ticks(1);

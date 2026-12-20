@@ -79,7 +79,11 @@ pub fn draw(mut contexts: EguiContexts, mut lab: ResMut<Lab>) -> Result {
         .show(&mut root, |ui| {
             egui::ScrollArea::vertical().show(ui, |ui| {
                 if let Some(id) = lab.selected {
-                    inspect(ui, lab, &lab.sim.organisms()[id.0]);
+                    if lab.tools.page == crate::instrument::Page::Chemistry {
+                        inspect(ui, lab, &lab.sim.organisms()[id.0]);
+                    } else {
+                        crate::instrument::inspect(ui, lab, id);
+                    }
                 } else {
                     ui.label("Click an organism to inspect it.");
                 }
@@ -88,7 +92,12 @@ pub fn draw(mut contexts: EguiContexts, mut lab: ResMut<Lab>) -> Result {
     egui::CentralPanel::default()
         .frame(egui::Frame::new().fill(BASE))
         .show(&mut root, |ui| {
-            lab.view.draw(ui, &lab.sim, &mut lab.selected);
+            if let Some(cmd) = lab
+                .view
+                .draw(ui, &lab.sim, &mut lab.selected, &mut lab.tools)
+            {
+                crate::instrument::apply(lab, cmd);
+            }
         });
     Ok(())
 }
@@ -171,13 +180,34 @@ fn settings(ui: &mut Ui, lab: &mut Lab) {
             }
         }
     });
+    ui.collapsing("Network preset", |ui| {
+        use simulation_core::controllers::Preset;
+        for (label, preset) in [
+            ("Random", None),
+            ("Reference · motor", Some(Preset::Motor)),
+            ("Reference · vision", Some(Preset::Visual)),
+            ("Reference · odor", Some(Preset::Odor)),
+            ("Reference · mouth", Some(Preset::Feeding)),
+            ("Plastic · association", Some(Preset::Association)),
+        ] {
+            if ui.selectable_label(lab.preset == preset, label).clicked() {
+                lab.preset = preset;
+                lab.restart(lab.sim.config().seed);
+            }
+        }
+        ui.small("Selecting a network resets this world.");
+    });
+    if let Some(preset) = lab.preset {
+        ui.colored_label(FOOD, format!("Reference / {preset:?}"));
+    }
     if ui.button("Fit world").clicked() {
+        lab.tools.follow = false;
         lab.view = Default::default();
     }
     ui.add_space(4.0);
     for (color, name) in [
         (AQUA, "Living"),
-        (FOOD, "Food"),
+        (FOOD, "Rich food"),
         (ALERT, "Injured"),
         (MUTED, "Dead"),
     ] {
@@ -187,6 +217,7 @@ fn settings(ui: &mut Ui, lab: &mut Lab) {
             ui.label(name);
         });
     }
+    crate::instrument::settings(ui, lab);
     section(ui, "INTERVENTION");
     let Some(id) = lab.selected else {
         ui.label("Select a living organism.");

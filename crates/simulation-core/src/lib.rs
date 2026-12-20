@@ -2,10 +2,12 @@ pub mod biochemistry;
 pub mod config;
 pub mod creature;
 pub mod ecosystem;
+pub mod environment;
 pub mod evolution;
 pub mod genetics;
 pub mod morphology;
 pub mod neural;
+pub mod physics;
 pub mod physiology;
 pub mod simulation;
 pub mod world;
@@ -36,3 +38,7 @@ fn positive(value: f64, name: &'static str) -> Result<()> {
         Err(Error::Invalid(name))
     }
 }
+pub mod body;
+pub mod controllers;
+pub mod motor;
+pub mod sensory;

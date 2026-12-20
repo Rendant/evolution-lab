@@ -16,6 +16,9 @@ pub const WASTE: ChemicalId = ChemicalId(5);
 pub const DAMAGE: ChemicalId = ChemicalId(6);
 pub const HUNGER: ChemicalId = ChemicalId(7);
 pub const STRESS: ChemicalId = ChemicalId(8);
+pub const TOXIN: ChemicalId = ChemicalId(10);
+pub const FLAVOR: ChemicalId = ChemicalId(11);
+pub const BITTER: ChemicalId = ChemicalId(12);
 pub const REWARD: ChemicalId = ChemicalId(9);
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -43,7 +46,10 @@ impl Registry {
             ("Damage", "Unmet maintenance signal", 0.2),
             ("Hunger", "Low nutrient signal", 0.4),
             ("Stress", "Tissue damage signal", 0.3),
-            ("Reward", "Experimental signal", 0.5),
+            ("Reward", "Metabolic reinforcement", 0.5),
+            ("Toxin", "Tissue exposure", 0.4),
+            ("Flavor", "Soluble compound A", 0.7),
+            ("Bitter", "Soluble compound B", 0.7),
         ] {
             registry
                 .register(Chemical {
@@ -158,7 +164,11 @@ pub struct Receptor {
 impl Receptor {
     pub fn read(self, state: &ChemicalState) -> Result<f64> {
         positive(self.half_saturation, "half saturation")?;
-        let c = state.get(self.chemical)?;
+        self.response(state.get(self.chemical)?)
+    }
+    pub fn response(self, c: f64) -> Result<f64> {
+        positive(self.half_saturation, "half saturation")?;
+        nonnegative(c, "receptor concentration")?;
         // Ratio form avoids overflow of K + C.
         if c == 0.0 {
             Ok(0.0)

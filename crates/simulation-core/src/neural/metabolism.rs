@@ -16,7 +16,7 @@ impl Circuit {
         for (binding, ch) in a.inputs.iter().zip(&mut b.channels) {
             ch.signal = match binding.receptor {
                 Some(r) => r.read(state)?,
-                None => 0.,
+                None => ch.signal,
             };
         }
         b.last_atp = 0.;

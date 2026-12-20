@@ -1,3 +1,4 @@
+mod behavior;
 mod experiments;
 use anyhow::{Context, Result};
 use clap::Parser;
@@ -8,7 +9,7 @@ use std::{fs, path::PathBuf, time::Instant};
 #[derive(Parser)]
 #[command(about = "Run an Evolution Lab experiment and print its JSON summary")]
 struct Args {
-    /// Run an isolated neural protocol instead of the population.
+    /// Run a controlled experiment instead of the population.
     #[arg(long, value_enum)]
     experiment: Option<experiments::Experiment>,
     /// Additional wait after the spike pair protocol, in milliseconds.
@@ -17,6 +18,9 @@ struct Args {
     /// Number of conditioning trials.
     #[arg(long, default_value_t = 8)]
     pairs: u64,
+    /// Paired seeds in the survival experiment.
+    #[arg(long, default_value_t = 3)]
+    runs: usize,
     #[arg(long,default_value_t=SimulationConfig::default().seed)]
     seed: u64,
     #[arg(long, default_value_t = 1000)]
@@ -40,7 +44,15 @@ struct Args {
 fn main() -> Result<()> {
     let args = Args::parse();
     let summary = if let Some(experiment) = args.experiment {
-        experiments::run(experiment, args.seed, args.ticks, args.delay_ms, args.pairs)?
+        experiments::run(
+            experiment,
+            args.seed,
+            args.ticks,
+            args.delay_ms,
+            args.pairs,
+            args.population,
+            args.runs,
+        )?
     } else {
         population(&args)?
     };
@@ -54,6 +66,15 @@ fn main() -> Result<()> {
 fn population(args: &Args) -> Result<Value> {
     let mut sim = if let Some(path) = &args.resume {
         let data = fs::read(path).with_context(|| format!("Cannot read {}", path.display()))?;
+        #[derive(serde::Deserialize)]
+        struct Header {
+            version: Option<u32>,
+        }
+        let header: Header = serde_json::from_slice(&data)?;
+        anyhow::ensure!(
+            header.version == Some(3),
+            "Unsupported snapshot version, expected 3"
+        );
         Simulation::restore(serde_json::from_slice(&data)?)?
     } else {
         Simulation::new(SimulationConfig {

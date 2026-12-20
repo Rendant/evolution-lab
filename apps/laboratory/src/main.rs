@@ -1,4 +1,5 @@
 mod brain;
+mod instrument;
 mod rendering;
 mod ui;
 
@@ -33,8 +34,10 @@ fn setup(mut commands: Commands) {
 struct Lab {
     sim: Simulation,
     view: rendering::View,
+    tools: instrument::Tools,
     inspector: brain::Inspector,
     selected: Option<OrganismId>,
+    preset: Option<simulation_core::controllers::Preset>,
     speed: f64,
     pending: Duration,
     next_seed: String,
@@ -52,8 +55,10 @@ impl Lab {
             next_seed: sim.config().seed.to_string(),
             sim,
             view: default(),
+            tools: default(),
             inspector: default(),
             selected: Some(OrganismId(0)),
+            preset: None,
             speed: 1.0,
             pending: Duration::ZERO,
             chemical: 0,
@@ -65,12 +70,16 @@ impl Lab {
     fn restart(&mut self, seed: u64) {
         let config = SimulationConfig {
             seed,
+            neural: self.preset.map(|p| {
+                simulation_core::controllers::reference(self.sim.config().body.as_ref().unwrap(), p)
+            }),
             ..self.sim.config().clone()
         };
         self.sim = Simulation::new(config).expect("only the seed changed");
         self.sim.set_paused(true);
         self.pending = Duration::ZERO;
-        self.inspector.scope = None;
+        self.inspector = default();
+        self.tools = default();
         self.next_seed = seed.to_string();
         self.events.clear();
         self.event(format!("World reset with seed {seed}"));
@@ -104,6 +113,7 @@ impl Lab {
                 self.event(e);
                 return;
             }
+            self.tools.record(&self.sim, self.selected);
         }
         let deaths = before - self.sim.survivors();
         if deaths > 0 {
