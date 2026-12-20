@@ -1,0 +1,23 @@
+# Rust
+/target/
+**/*.rs.bk
+*.pdb
+
+# Simulation data
+/saves/*
+!/saves/.gitkeep
+
+/experiments/results/
+
+# Python
+/analysis/.venv/
+**/__pycache__/
+**/.ipynb_checkpoints/
+
+# Environment
+.env
+.env.local
+
+# OS
+.DS_Store
+Thumbs.db

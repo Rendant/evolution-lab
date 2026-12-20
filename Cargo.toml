@@ -1,0 +1,41 @@
+[workspace]
+resolver = "3"
+
+members = [
+    "crates/simulation-core",
+    "apps/laboratory",
+    "apps/headless",
+]
+
+default-members = ["apps/laboratory"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+
+[workspace.dependencies]
+simulation-core = { path = "crates/simulation-core" }
+
+anyhow = "1.0.105"
+bevy = { version = "0.20.1", default-features = false, features = [
+    "std", "default_app", "bevy_winit", "bevy_render", "bevy_core_pipeline", "multi_threaded", "x11"
+] }
+bevy_egui = { version = "0.43.2", default-features = false, features = ["render", "default_fonts"] }
+clap = { version = "4.6", features = ["derive"] }
+rand = "0.10.5"
+rand_chacha = { version = "0.10.1", features = ["serde"] }
+serde = { version = "1.0.230", features = ["derive"] }
+serde_json = { version = "1.0.157", features = ["float_roundtrip"] }
+thiserror = "2.0.21"
+tracing = "0.1.45"
+
+[profile.dev]
+opt-level = 1
+
+[profile.dev.package."*"]
+opt-level = 3
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 1

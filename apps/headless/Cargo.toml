@@ -1,0 +1,10 @@
+[package]
+name = "headless"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+simulation-core.workspace = true
+anyhow.workspace = true
+serde_json.workspace = true
+clap.workspace = true

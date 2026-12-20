@@ -1,0 +1,17 @@
+[package]
+name = "simulation-core"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+serde.workspace = true
+rand.workspace = true
+rand_chacha.workspace = true
+thiserror.workspace = true
+
+[dev-dependencies]
+serde_json.workspace = true
+
+[[bench]]
+name = "neural"
+harness = false

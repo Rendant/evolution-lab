@@ -1,0 +1,10 @@
+[package]
+name = "laboratory"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+simulation-core.workspace = true
+bevy.workspace = true
+bevy_egui.workspace = true
+tracing.workspace = true
